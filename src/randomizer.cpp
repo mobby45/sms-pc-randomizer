@@ -2361,13 +2361,17 @@ struct Randomizer : sms::Mod {
 			                tx - k.dx * s - k.dy * s, ty - k.dy * s - k.dx * s, c);
 			if (!open)
 				continue;
-			// the game's own icon of the nozzle, past the arm's end
+			// the game's own icon of the nozzle, past the arm's end; its letter without one
+			// (the icons are the disc's, so the release has none)
 			SmsImage& img = dpadIcons_[k.nozzle == 4 ? 0 : k.nozzle == 1 ? 1 : 2];
 			if (img == 0)
 				img = draw().image_load(handle(), k.icon);
 			int iw = 0, ih = 0;
-			if (!img || !draw().image_size(img, &iw, &ih) || iw <= 0 || ih <= 0)
+			if (!img || !draw().image_size(img, &iw, &ih) || iw <= 0 || ih <= 0) {
+				const char* letter = k.nozzle == 4 ? "H" : k.nozzle == 1 ? "R" : "T";
+				draw().text(cx + k.dx * (l + 14), cy + k.dy * (l + 14) - 8, 16, c, SMS_TEXT_CENTER | SMS_TEXT_SHADOW, letter);
 				continue;
+			}
 			const float size = 30, sc = size / (iw > ih ? iw : ih), dw = iw * sc, dh = ih * sc;
 			const float ix = cx + k.dx * (l + 4 + dw / 2), iy = cy + k.dy * (l + 4 + dh / 2);
 			draw().image(img, ix - dw / 2, iy - dh / 2, dw, dh, SMS_RGB(255, 255, 255));
@@ -2716,30 +2720,44 @@ struct Randomizer : sms::Mod {
 		return out;
 	}
 
-	// The episodes of its world a blue coin is there in; empty for a Shine or a coin of no
-	// world's own level (an annexe's scenarios are not episodes).
+	// The episodes (a bit each) from which the game loads a level: a world's own is one; an
+	// annexe's are those its scenario is picked for (MarDirectorDirect.cpp's moveStage:
+	// Pinna Park's inside 13, the hotel 7, its casino 14); 0 elsewhere.
+	static unsigned levelEpisodes(uint16_t level, int kind)
+	{
+		static const uint8_t kPark[]   = { 0x01, 0x04, 0x10, 0x20, 0x40, 0x80 };
+		static const uint8_t kHotel[]  = { 0x02, 0x04, 0x18, 0x40, 0x80 };
+		static const uint8_t kCasino[] = { 0x08, 0x10 };
+		const int area = level >> 8, sc = level & 0xFF;
+		if (area == 13)
+			return sc < 6 ? kPark[sc] : 0;
+		if (area == 7)
+			return sc < 5 ? kHotel[sc] : 0;
+		if (area == 14)
+			return sc < 2 ? kCasino[sc] : 0;
+		return kind == SMS_AREA_WORLD && sc < 8 ? 1u << sc : 0;
+	}
+
+	// The episodes a blue coin is there in; empty for a Shine or a coin of none.
 	std::string coinEpisodes(int place) const
 	{
 		if (place < gen::kApCoinBase || !SMS_API_HAS(&api(), world))
 			return "";
 		const gen::ApCoin& c = gen::kApCoins[place - gen::kApCoinBase];
-		std::string list;
+		unsigned there = 0;
+		for (int i = 0; i < c.levelCount; ++i)
+			there |= levelEpisodes(c.levels[i], api().world->area_kind(c.levels[i] >> 8));
+		std::string list, missing;
 		int n = 0;
-		unsigned there = 0; // one bit per episode
-		for (int i = 0; i < c.levelCount; ++i) {
-			if (api().world->area_kind(c.levels[i] >> 8) != SMS_AREA_WORLD)
-				continue;
-			list += (n++ ? ", " : "") + std::to_string((c.levels[i] & 0xFF) + 1);
-			there |= 1u << (c.levels[i] & 0xFF);
+		for (int e = 0; e < 8; ++e) {
+			const bool in    = (there >> e) & 1;
+			std::string& out = in ? list : missing;
+			out += (out.empty() ? "" : ", ") + std::to_string(e + 1);
+			n += in;
 		}
-		if (n == 6 || n == 7) { // shorter said by what is missing
-			std::string missing;
-			for (int e = 0; e < 8; ++e)
-				if (!(there & (1u << e)))
-					missing += (missing.empty() ? "" : ", ") + std::to_string(e + 1);
+		if (n == 6 || n == 7) // shorter said by what is missing
 			return "All except " + missing;
-		}
-		return n == 0 ? "" : n >= 8 ? "All episodes" : (n == 1 ? "Episode " : "Episodes ") + list;
+		return n == 0 ? "" : n == 8 ? "All episodes" : (n == 1 ? "Episode " : "Episodes ") + list;
 	}
 
 	// A place's name on the tracker: a Shine's as the spoiler gives it, with its number (the
