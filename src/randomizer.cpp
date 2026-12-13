@@ -2694,6 +2694,10 @@ struct Randomizer : sms::Mod {
 				continue;
 			}
 			std::string line = "in " + levelName(lv[i]);
+			// an annexe's scenario is the game's own, nothing the player picks
+			const size_t scenario = line.find(" (scenario ");
+			if (scenario != std::string::npos)
+				line.erase(scenario);
 			if (shuffle()) {
 				for (size_t j = 0; j < swaps_.size(); ++j) {
 					if (swaps_[j].second == lv[i]) {
@@ -2703,11 +2707,39 @@ struct Randomizer : sms::Mod {
 					}
 				}
 			}
-			out.push_back(line);
+			// scenarios of one annexe read the same once unnumbered
+			if (std::find(out.begin(), out.end(), line) == out.end())
+				out.push_back(line);
 		}
 		if (more > 0)
 			out.push_back("and " + std::to_string(more) + " more");
 		return out;
+	}
+
+	// The episodes of its world a blue coin is there in; empty for a Shine or a coin of no
+	// world's own level (an annexe's scenarios are not episodes).
+	std::string coinEpisodes(int place) const
+	{
+		if (place < gen::kApCoinBase || !SMS_API_HAS(&api(), world))
+			return "";
+		const gen::ApCoin& c = gen::kApCoins[place - gen::kApCoinBase];
+		std::string list;
+		int n = 0;
+		unsigned there = 0; // one bit per episode
+		for (int i = 0; i < c.levelCount; ++i) {
+			if (api().world->area_kind(c.levels[i] >> 8) != SMS_AREA_WORLD)
+				continue;
+			list += (n++ ? ", " : "") + std::to_string((c.levels[i] & 0xFF) + 1);
+			there |= 1u << (c.levels[i] & 0xFF);
+		}
+		if (n == 6 || n == 7) { // shorter said by what is missing
+			std::string missing;
+			for (int e = 0; e < 8; ++e)
+				if (!(there & (1u << e)))
+					missing += (missing.empty() ? "" : ", ") + std::to_string(e + 1);
+			return "All except " + missing;
+		}
+		return n == 0 ? "" : n >= 8 ? "All episodes" : (n == 1 ? "Episode " : "Episodes ") + list;
 	}
 
 	// A place's name on the tracker: a Shine's as the spoiler gives it, with its number (the
@@ -2917,6 +2949,9 @@ struct Randomizer : sms::Mod {
 		for (int k = 0; k < hit->count; ++k) {
 			const int p = kTrackerPlaces[hit->first + k];
 			rows.push_back(Row{ trackerName(p), markColor(placeState(p)), 11 });
+			const std::string episodes = coinEpisodes(p);
+			if (!episodes.empty())
+				rows.push_back(Row{ episodes, SMS_RGB(255, 220, 90), 9.5f });
 			for (const std::string& line : placeWhere(p))
 				rows.push_back(Row{ line, SMS_RGBA(255, 255, 255, 190), 9.5f });
 		}
