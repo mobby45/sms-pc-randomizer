@@ -138,6 +138,10 @@ const SmsVec3 kWarpPos   = { 3605, 300, 5141 };
 #if SMS_MOD_API_MINOR > 8 || (SMS_MOD_API_MINOR == 8 && (SMS_MOD_API_PRERELEASE == 0 || SMS_MOD_API_PRERELEASE >= 4))
 #define RANDOMIZER_EPISODE_NAMES 1
 #endif
+// API 1.9: a texture of the player's disc as an image (draw->image_from_disc)
+#if SMS_MOD_API_MINOR >= 9
+#define RANDOMIZER_DISC_IMAGES 1
+#endif
 // API 1.5 beta 7: the file select waits for a mod (SMS_EV_FILE_STARTING)
 #if SMS_MOD_API_MINOR > 5 || SMS_MOD_API_PRERELEASE == 0 || SMS_MOD_API_PRERELEASE >= 7
 #define RANDOMIZER_BETA7 1
@@ -2349,9 +2353,12 @@ struct Randomizer : sms::Mod {
 			float dx, dy; // the arrow's way out
 			int nozzle, unlock;
 			const char* icon;
+			const char* bti; // the game's own, in data/game_6.szs
 		};
-		const Arm arms[] = { { 0, -1, 4, HOVER, "icons/hover.png" }, { -1, 0, 1, ROCKET, "icons/rocket.png" },
-			                 { 1, 0, 5, TURBO, "icons/turbo.png" }, { 0, 1, -1, -1, nullptr } };
+		const Arm arms[] = { { 0, -1, 4, HOVER, "icons/hover.png", "timg/water_nozzle_02.bti" },
+			                 { -1, 0, 1, ROCKET, "icons/rocket.png", "timg/water_nozzle_03.bti" },
+			                 { 1, 0, 5, TURBO, "icons/turbo.png", "timg/water_nozzle_04.bti" },
+			                 { 0, 1, -1, -1, nullptr, nullptr } };
 		for (const Arm& k : arms) {
 			const bool open = k.unlock >= 0 && !locked(k.unlock);
 			// the arrow, yellow for the nozzle on FLUDD
@@ -2361,9 +2368,13 @@ struct Randomizer : sms::Mod {
 			                tx - k.dx * s - k.dy * s, ty - k.dy * s - k.dx * s, c);
 			if (!open)
 				continue;
-			// the game's own icon of the nozzle, past the arm's end; its letter without one
-			// (the icons are the disc's, so the release has none)
+			// the game's own icon of the nozzle, past the arm's end: from the disc (API 1.9),
+			// else icons/*.png (the release has none), else its letter
 			SmsImage& img = dpadIcons_[k.nozzle == 4 ? 0 : k.nozzle == 1 ? 1 : 2];
+#ifdef RANDOMIZER_DISC_IMAGES
+			if (img == 0 && SMS_API_HAS(api().draw, image_from_disc))
+				img = draw().image_from_disc(handle(), "data/game_6.szs", k.bti);
+#endif
 			if (img == 0)
 				img = draw().image_load(handle(), k.icon);
 			int iw = 0, ih = 0;
